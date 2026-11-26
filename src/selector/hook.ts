@@ -22,6 +22,11 @@ export interface SelectorDeps {
   rand?: () => number
 }
 
+function resolvedModel(message: any): { providerID: string; modelID: string } | undefined {
+  const m = message?.model
+  return typeof m?.providerID === "string" && typeof m?.modelID === "string" ? m : undefined
+}
+
 export class Selector {
   private cache?: { at: number; scores: RouteScore[] }
   constructor(private d: SelectorDeps) {}
@@ -70,11 +75,14 @@ export class Selector {
     const now = (this.d.now ?? Date.now)()
     const h = sha256(input.sessionID)
     let st = getSession(this.d.db, h)
-    const marker = input.model?.providerID === MARKER_PROVIDER
-    const inModel = input.model ? `${input.model.providerID}/${input.model.modelID}` : undefined
+    // input.model is only set when the request names a model. Otherwise OpenCode resolves one (agent `model:`,
+    // the session's last model, or the config default) and it is only on the outgoing message.
+    const model = input.model ?? resolvedModel(output.message)
+    const marker = model?.providerID === MARKER_PROVIDER
+    const inModel = model ? `${model.providerID}/${model.modelID}` : undefined
 
     if (marker) {
-      const pool = this.d.opts.pools[input.model!.modelID] ? input.model!.modelID : "auto"
+      const pool = this.d.opts.pools[model!.modelID] ? model!.modelID : "auto"
       if (!st || st.pool !== pool || !st.auto) st = { sessionHash: h, pool, auto: true, routeID: st?.auto ? st.routeID : undefined, turns: st?.turns ?? 0 }
     } else {
       if (!st && this.d.parentOf && this.d.opts.selector.inheritAutoToSubagents) {

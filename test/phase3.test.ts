@@ -241,3 +241,38 @@ test("retry events right after an OAMP switch are not attributed to the new rout
   lt.onEvent({ type: "session.status", properties: { sessionID: "s", status: { type: "retry", attempt: 1, message: "Internal" } } })
   expect((db.query("SELECT route_id FROM request_metrics").get() as any).route_id).toBe("new/r")
 })
+
+test("selector hook: a request that names no model is routed by the model OpenCode resolved for the message", async () => {
+  const db = openDb(":memory:")
+  seedRoutes(db)
+  const opts = resolveOptions({})
+  let now = 1_800_000_000_000
+  const sel = new Selector({ db, opts, now: () => now, rand: () => 0.99, emergencyRoute: () => "xkiro/org/ok" })
+  // agent `model: oamp/auto` or the config default: input.model is absent, the marker is only on the message
+  const o1: any = { message: { model: { providerID: "oamp", modelID: "auto" } } }
+  await sel.onChatMessage({ sessionID: "s" }, o1)
+  expect(o1.message.model).toEqual({ providerID: "opencode", modelID: "good-free" })
+  expect(getSession(db, sha256("s"))).toMatchObject({ pool: "auto", auto: true, routeID: "opencode/good-free", turns: 1 })
+  expect((db.query("SELECT count(*) n FROM rank_history").get() as any).n).toBe(1)
+  // next turn: OpenCode resolves the session's last model (the real route) → still auto, sticky
+  now += 1000
+  const o2: any = { message: { model: { providerID: "opencode", modelID: "good-free" } } }
+  await sel.onChatMessage({ sessionID: "s" }, o2)
+  expect(getSession(db, sha256("s"))).toMatchObject({ auto: true, turns: 2 })
+  expect((db.query("SELECT reason FROM rank_history ORDER BY id DESC LIMIT 1").get() as any).reason).toBe("sticky")
+  // an agent pinned to another real model → manual wins, no rewrite
+  const o3: any = { message: { model: { providerID: "xkiro", modelID: "org/ok" } } }
+  await sel.onChatMessage({ sessionID: "s" }, o3)
+  expect(o3.message.model).toEqual({ providerID: "xkiro", modelID: "org/ok" })
+  expect(getSession(db, sha256("s"))!.auto).toBe(false)
+  // the marker pool comes from the resolved model too
+  const o4: any = { message: { model: { providerID: "oamp", modelID: "fast" } } }
+  await sel.onChatMessage({ sessionID: "f" }, o4)
+  expect(o4.message.model.providerID).not.toBe("oamp")
+  expect(getSession(db, sha256("f"))).toMatchObject({ pool: "fast", auto: true })
+  // sessions that never used a marker are untouched
+  const o5: any = { message: { model: { providerID: "xkiro", modelID: "org/ok" } } }
+  await sel.onChatMessage({ sessionID: "other" }, o5)
+  expect(o5.message.model).toEqual({ providerID: "xkiro", modelID: "org/ok" })
+  expect(getSession(db, sha256("other"))).toBeUndefined()
+})

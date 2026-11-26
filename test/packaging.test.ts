@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { editConfigFile, transformConfig } from "../src/install/config-edit.ts"
+import { editConfigFile, pluginSpec, transformConfig } from "../src/install/config-edit.ts"
 import { migrate, MIGRATIONS, schemaVersion } from "../src/storage/db.ts"
 
 const SPEC = "file:///repo/src/index.ts"
@@ -61,4 +61,10 @@ test("spearman rank correlation", () => {
   expect(spearman([1, 2, 3, 4], [40, 30, 20, 10])).toBeCloseTo(-1)
   expect(spearman([1, 2], [1, 2])).toBeUndefined()
   expect(spearman([1, 1, 1], [1, 2, 3])).toBeUndefined()
+})
+
+test("plugin spec is a file URL of this checkout's entry point", () => {
+  const spec = pluginSpec("/repo")
+  expect(spec).toBe("file:///repo/src/index.ts")
+  expect(new URL(spec).protocol).toBe("file:")
 })

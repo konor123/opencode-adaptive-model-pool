@@ -3,9 +3,11 @@
 // JSON.parse/stringify(…, 2); otherwise the user gets the one line to add by hand instead.
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 
 export const PLUGIN_MARK = "opencode-adaptive-model-pool"
-export const pluginSpec = (repoRoot: string) => `file://${resolve(repoRoot, "src/index.ts")}`
+// a file URL, not `file://` + path: on Windows the path is `C:\…` and OpenCode expects `file:///C:/…`
+export const pluginSpec = (repoRoot: string) => pathToFileURL(resolve(repoRoot, "src/index.ts")).href
 
 export type EditResult =
   | { changed: true; backup: string; text: string }
